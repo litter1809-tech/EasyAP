@@ -482,5 +482,6 @@ def clear_session() -> None:
         "_saved_course_slug",
         "selected_course_slug",
         "practice_state",
+        "_practice_shuffle_seed",
     ):
         st.session_state.pop(key, None)

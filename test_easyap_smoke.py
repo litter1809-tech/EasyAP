@@ -80,6 +80,9 @@ def test_adaptive_targeting() -> None:
     assert select_adaptive_question(questions, 1000, {"hard"})["id"] == "easy"
     assert select_adaptive_question(questions, 1600, set(), {"hard"})["id"] == "easy"
     assert select_adaptive_question(questions, 1600, set(), {"easy", "hard"})["id"] == "hard"
+    tied = [{"id": f"q{i}", "elo_rating": 1500} for i in range(12)]
+    picks = {select_adaptive_question(tied, 1500, set(), seed=s)["id"] for s in range(1, 20)}
+    assert len(picks) > 1
 
 
 def test_answer_checks() -> None:

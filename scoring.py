@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+import hashlib
 from math import isfinite, isnan
 from typing import Any
 
@@ -291,6 +292,7 @@ def select_adaptive_question(
     target_rating: float,
     seen_ids: set[str],
     mastered_ids: set[str] | None = None,
+    seed: int | None = None,
 ) -> dict[str, Any] | None:
     """Pick the unseen, unmastered question whose Elo is closest to the accuracy target."""
     candidates = [question for question in questions if question.get("id")]
@@ -304,7 +306,13 @@ def select_adaptive_question(
 
     def distance(question: dict[str, Any]) -> tuple[float, str]:
         item_rating = float(question.get("elo_rating") or DEFAULT_RATING)
-        return abs(item_rating - float(target_rating)), str(question.get("id"))
+        qid = str(question.get("id"))
+        tie = (
+            hashlib.blake2b(f"{seed}:{qid}".encode(), digest_size=8).hexdigest()
+            if seed is not None
+            else qid
+        )
+        return abs(item_rating - float(target_rating)), tie
 
     return min(pool, key=distance)
 

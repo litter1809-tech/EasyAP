@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import sys
 import time
 from pathlib import Path
@@ -234,11 +235,16 @@ def main() -> None:
             accuracy_pct,
             int(progress.get("attempts_count") or 0),
         )
+        shuffle_seed = st.session_state.setdefault(
+            "_practice_shuffle_seed",
+            random.SystemRandom().randrange(1 << 30),
+        )
         next_question = select_adaptive_question(
             questions,
             target_rating,
             set(state.get("seen_ids") or []),
             mastered_ids=mastered_ids,
+            seed=shuffle_seed,
         )
         if next_question is None:
             st.info("No questions available for this filter.")
