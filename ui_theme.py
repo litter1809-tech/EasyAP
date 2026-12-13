@@ -784,7 +784,9 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
         <script>
         (function() {{
             const doc = window.parent.document;
+            const pwin = window.parent;
             const id = "easyap-desmos-win";
+            const ver = "3";
             let win = doc.getElementById(id);
             const shouldOpen = {open_js};
 
@@ -793,13 +795,15 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 return;
             }}
 
-            if (win) {{
+            if (win && win.dataset.ver === ver) {{
                 win.style.display = "flex";
                 return;
             }}
+            if (win) win.remove();
 
             win = doc.createElement("div");
             win.id = id;
+            win.dataset.ver = ver;
             win.style.cssText = [
                 "position:fixed",
                 "right:24px",
@@ -817,7 +821,6 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 "border:1px solid #CBD5E1",
                 "border-radius:12px",
                 "box-shadow:0 20px 45px rgba(15,23,42,0.18)",
-                "resize:both",
                 "overflow:hidden",
                 "font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif"
             ].join(";");
@@ -832,12 +835,11 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 "border-bottom:1px solid #E2E8F0",
                 "cursor:grab",
                 "user-select:none",
-                "touch-action:none",
                 "flex:0 0 auto"
             ].join(";");
 
             const title = doc.createElement("span");
-            title.textContent = "Desmos Graphing Calculator";
+            title.textContent = "Desmos Graphing Calculator (drag here)";
             title.style.cssText = "font-size:13px;font-weight:700;color:#0F172A;pointer-events:none;";
 
             const actions = doc.createElement("div");
@@ -869,51 +871,83 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
             frame.title = "Desmos Graphing Calculator";
             frame.style.cssText = "width:100%;height:100%;border:0;flex:1 1 auto;";
 
+            const grip = doc.createElement("div");
+            grip.title = "Drag to resize";
+            grip.style.cssText = [
+                "position:absolute",
+                "right:0",
+                "bottom:0",
+                "width:18px",
+                "height:18px",
+                "cursor:nwse-resize",
+                "background:linear-gradient(135deg,transparent 50%,#94A3B8 50%)",
+                "opacity:0.75",
+                "z-index:2"
+            ].join(";");
+
             closeBtn.addEventListener("click", () => {{
                 win.style.display = "none";
             }});
 
-            let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
-            bar.addEventListener("pointerdown", (e) => {{
+            let mode = null, startX = 0, startY = 0, startL = 0, startT = 0, startW = 0, startH = 0;
+
+            bar.addEventListener("mousedown", (e) => {{
                 if (e.button !== 0 || e.target === closeBtn || e.target === ext) return;
-                dragging = true;
+                mode = "drag";
                 const rect = win.getBoundingClientRect();
-                win.style.left = rect.left + "px";
-                win.style.top = rect.top + "px";
-                win.style.right = "auto";
-                win.style.bottom = "auto";
-                startLeft = rect.left;
-                startTop = rect.top;
+                win.style.setProperty("left", rect.left + "px", "important");
+                win.style.setProperty("top", rect.top + "px", "important");
+                win.style.setProperty("right", "auto", "important");
+                win.style.setProperty("bottom", "auto", "important");
+                startL = rect.left;
+                startT = rect.top;
                 startX = e.clientX;
                 startY = e.clientY;
                 bar.style.cursor = "grabbing";
                 frame.style.pointerEvents = "none";
-                if (bar.setPointerCapture) bar.setPointerCapture(e.pointerId);
+                e.preventDefault();
+            }});
+
+            grip.addEventListener("mousedown", (e) => {{
+                if (e.button !== 0) return;
+                mode = "resize";
+                const rect = win.getBoundingClientRect();
+                win.style.setProperty("left", rect.left + "px", "important");
+                win.style.setProperty("top", rect.top + "px", "important");
+                win.style.setProperty("right", "auto", "important");
+                win.style.setProperty("bottom", "auto", "important");
+                startW = rect.width;
+                startH = rect.height;
+                startX = e.clientX;
+                startY = e.clientY;
+                frame.style.pointerEvents = "none";
                 e.preventDefault();
                 e.stopPropagation();
             }});
 
-            bar.addEventListener("pointermove", (e) => {{
-                if (!dragging) return;
-                const maxL = Math.max(0, window.parent.innerWidth - 120);
-                const maxT = Math.max(0, window.parent.innerHeight - 60);
-                const nextL = Math.min(maxL, Math.max(0, startLeft + (e.clientX - startX)));
-                const nextT = Math.min(maxT, Math.max(0, startTop + (e.clientY - startY)));
-                win.style.left = nextL + "px";
-                win.style.top = nextT + "px";
-            }});
+            pwin.addEventListener("mousemove", (e) => {{
+                if (!mode) return;
+                if (mode === "drag") {{
+                    const maxL = Math.max(0, pwin.innerWidth - 120);
+                    const maxT = Math.max(0, pwin.innerHeight - 60);
+                    const nextL = Math.min(maxL, Math.max(0, startL + (e.clientX - startX)));
+                    const nextT = Math.min(maxT, Math.max(0, startT + (e.clientY - startY)));
+                    win.style.setProperty("left", nextL + "px", "important");
+                    win.style.setProperty("top", nextT + "px", "important");
+                }} else if (mode === "resize") {{
+                    const nextW = Math.min(pwin.innerWidth * 0.95, Math.max(320, startW + (e.clientX - startX)));
+                    const nextH = Math.min(pwin.innerHeight * 0.9, Math.max(260, startH + (e.clientY - startY)));
+                    win.style.setProperty("width", nextW + "px", "important");
+                    win.style.setProperty("height", nextH + "px", "important");
+                }}
+            }}, true);
 
-            const stopDrag = (e) => {{
-                if (!dragging) return;
-                dragging = false;
+            pwin.addEventListener("mouseup", () => {{
+                if (!mode) return;
+                mode = null;
                 bar.style.cursor = "grab";
                 frame.style.pointerEvents = "auto";
-                if (bar.releasePointerCapture && e && e.pointerId !== undefined) {{
-                    try {{ bar.releasePointerCapture(e.pointerId); }} catch (_) {{}}
-                }}
-            }};
-            bar.addEventListener("pointerup", stopDrag);
-            bar.addEventListener("pointercancel", stopDrag);
+            }}, true);
 
             actions.appendChild(ext);
             actions.appendChild(closeBtn);
@@ -921,6 +955,7 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
             bar.appendChild(actions);
             win.appendChild(bar);
             win.appendChild(frame);
+            win.appendChild(grip);
             doc.body.appendChild(win);
         }})();
         </script>
