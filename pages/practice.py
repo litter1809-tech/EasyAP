@@ -30,6 +30,7 @@ from supabase_client import (
 from ui_theme import (
     answer_feedback,
     course_unit_labels,
+    floating_desmos,
     hint,
     hud,
     plain_math,
@@ -110,16 +111,19 @@ def _render_tools(course: dict) -> None:
     has_desmos = bool(course.get("has_desmos"))
     has_sheet = bool(course.get("has_formula_sheet"))
     if not has_desmos and not has_sheet:
+        floating_desmos(False, _DESMOS_URL)
         return
     columns = st.columns(2 if has_desmos and has_sheet else 1)
     if has_desmos:
         with columns[0]:
-            with st.expander("Desmos Graphing Calculator", expanded=False):
-                st.link_button("Open Desmos in New Tab", _DESMOS_URL, use_container_width=True)
-                st.caption(
-                    "Graph both sides of an equation and click the intersection, "
-                    "or type the expression directly to inspect values."
-                )
+            show_desmos = st.toggle(
+                "Desmos Graphing Calculator",
+                key="show_desmos",
+                help="Opens a movable, resizable Desmos window inside EasyAP.",
+            )
+            floating_desmos(bool(show_desmos), _DESMOS_URL)
+    else:
+        floating_desmos(False, _DESMOS_URL)
     if has_sheet:
         with columns[-1]:
             with st.expander("Formula sheet", expanded=False):

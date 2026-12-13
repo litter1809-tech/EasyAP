@@ -7,6 +7,7 @@ import html
 import re
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from formatting import format_math_markdown
 
@@ -771,4 +772,148 @@ def footer() -> None:
         "are estimates from practice performance, not official exam results."
         "</div>",
         unsafe_allow_html=True,
+    )
+
+
+def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculator") -> None:
+    """Render or toggle a draggable, resizable floating Desmos window in the parent DOM."""
+    safe_url = html.escape(url, quote=True)
+    open_js = "true" if open_now else "false"
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const id = "easyap-desmos-win";
+            let win = doc.getElementById(id);
+            const shouldOpen = {open_js};
+
+            if (!shouldOpen) {{
+                if (win) win.style.display = "none";
+                return;
+            }}
+
+            if (win) {{
+                win.style.display = "flex";
+                return;
+            }}
+
+            win = doc.createElement("div");
+            win.id = id;
+            win.style.cssText = [
+                "position:fixed",
+                "right:24px",
+                "bottom:24px",
+                "width:540px",
+                "height:430px",
+                "min-width:320px",
+                "min-height:260px",
+                "max-width:95vw",
+                "max-height:90vh",
+                "z-index:99999",
+                "display:flex",
+                "flex-direction:column",
+                "background:#FFFFFF",
+                "border:1px solid #CBD5E1",
+                "border-radius:12px",
+                "box-shadow:0 20px 45px rgba(15,23,42,0.18)",
+                "resize:both",
+                "overflow:hidden",
+                "font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif"
+            ].join(";");
+
+            const bar = doc.createElement("div");
+            bar.style.cssText = [
+                "display:flex",
+                "align-items:center",
+                "justify-content:space-between",
+                "padding:8px 12px",
+                "background:#F8FAFC",
+                "border-bottom:1px solid #E2E8F0",
+                "cursor:move",
+                "user-select:none",
+                "flex:0 0 auto"
+            ].join(";");
+
+            const title = doc.createElement("span");
+            title.textContent = "Desmos Graphing Calculator";
+            title.style.cssText = "font-size:13px;font-weight:700;color:#0F172A;";
+
+            const actions = doc.createElement("div");
+            actions.style.cssText = "display:flex;align-items:center;gap:10px;";
+
+            const ext = doc.createElement("a");
+            ext.href = "{safe_url}";
+            ext.target = "_blank";
+            ext.rel = "noopener noreferrer";
+            ext.textContent = "New tab ↗";
+            ext.style.cssText = "font-size:12px;font-weight:600;color:#2563EB;text-decoration:none;";
+
+            const closeBtn = doc.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.textContent = "Hide";
+            closeBtn.style.cssText = [
+                "border:1px solid #CBD5E1",
+                "background:#FFFFFF",
+                "color:#334155",
+                "border-radius:6px",
+                "padding:2px 8px",
+                "font-size:12px",
+                "font-weight:600",
+                "cursor:pointer"
+            ].join(";");
+
+            const frame = doc.createElement("iframe");
+            frame.src = "{safe_url}";
+            frame.title = "Desmos Graphing Calculator";
+            frame.style.cssText = "width:100%;height:100%;border:0;flex:1 1 auto;";
+
+            closeBtn.addEventListener("click", () => {{
+                win.style.display = "none";
+            }});
+
+            let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
+            bar.addEventListener("mousedown", (e) => {{
+                if (e.target === closeBtn || e.target === ext) return;
+                dragging = true;
+                const rect = win.getBoundingClientRect();
+                win.style.left = rect.left + "px";
+                win.style.top = rect.top + "px";
+                win.style.right = "auto";
+                win.style.bottom = "auto";
+                startLeft = rect.left;
+                startTop = rect.top;
+                startX = e.clientX;
+                startY = e.clientY;
+                frame.style.pointerEvents = "none";
+                e.preventDefault();
+            }});
+
+            doc.addEventListener("mousemove", (e) => {{
+                if (!dragging) return;
+                const maxL = Math.max(0, window.parent.innerWidth - 120);
+                const maxT = Math.max(0, window.parent.innerHeight - 60);
+                const nextL = Math.min(maxL, Math.max(0, startLeft + (e.clientX - startX)));
+                const nextT = Math.min(maxT, Math.max(0, startTop + (e.clientY - startY)));
+                win.style.left = nextL + "px";
+                win.style.top = nextT + "px";
+            }});
+
+            doc.addEventListener("mouseup", () => {{
+                if (!dragging) return;
+                dragging = false;
+                frame.style.pointerEvents = "auto";
+            }});
+
+            actions.appendChild(ext);
+            actions.appendChild(closeBtn);
+            bar.appendChild(title);
+            bar.appendChild(actions);
+            win.appendChild(bar);
+            win.appendChild(frame);
+            doc.body.appendChild(win);
+        }})();
+        </script>
+        """,
+        height=0,
     )
