@@ -34,6 +34,7 @@ SEED_FILES = [
     "20261213182500_seed_ap_biology_300.sql",
     "20261213183500_seed_ap_chemistry_300.sql",
     "20261213184500_seed_ap_physics_1_300.sql",
+    "20261213191000_seed_visual_questions_120.sql",
 ]
 
 ROW_START_RE = re.compile(r"^\s+\('([^']+)', '([^']+)', (\d+), '([^']+)', (\d+), '([^']+)', ")
@@ -98,8 +99,8 @@ def iter_sql_rows(text: str):
             if i < n and body[i] == ")":
                 i += 1
                 break
-        if len(fields) == 12:
-            yield fields
+        if len(fields) in (12, 13):
+            yield fields[:12]
 
 
 def audit() -> int:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import html
+from pathlib import Path
 import re
 
 import streamlit as st
@@ -599,10 +600,35 @@ def hud(*, left: list[str], right: list[str], accent: str | None = None) -> None
     )
 
 
-def prompt_card(prompt_md: str | None, *, prefix: str) -> None:
-    """Render the left question panel with the 1.1rem Bluebook-style body text."""
+_ROOT = Path(__file__).resolve().parent
+
+
+def _resolve_image_source(image_url: str | None) -> str | None:
+    if not image_url:
+        return None
+    raw = str(image_url).strip()
+    if not raw:
+        return None
+    if raw.startswith(("http://", "https://")):
+        return raw
+    candidate = (_ROOT / raw).resolve()
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
+def prompt_card(
+    prompt_md: str | None,
+    *,
+    prefix: str,
+    image_url: str | None = None,
+) -> None:
+    """Render the left question panel with optional diagram and Bluebook-style body text."""
     body = format_math_markdown(prompt_md) or "Question prompt unavailable."
+    image_src = _resolve_image_source(image_url)
     with st.container(key=f"ap_left_card_{prefix}", border=True):
+        if image_src:
+            st.image(image_src, use_container_width=True)
         st.markdown(body)
 
 
@@ -709,11 +735,12 @@ def question_workspace(
     is_frq: bool,
     disabled: bool = False,
     right_footer: Callable[[], None] | None = None,
+    image_url: str | None = None,
 ) -> tuple[str | None, str]:
     """Render the split-pane question layout and answer controls."""
     left_col, right_col = st.columns([1.1, 1], gap="large")
     with left_col:
-        prompt_card(prompt_md, prefix=prefix)
+        prompt_card(prompt_md, prefix=prefix, image_url=image_url)
     with right_col:
         selected_mcq, raw_frq = answer_input(
             choices, prefix=prefix, is_frq=is_frq, disabled=disabled

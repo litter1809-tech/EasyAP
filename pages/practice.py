@@ -307,6 +307,7 @@ def main() -> None:
 
     selected_mcq, raw_frq = question_workspace(
         prompt_md=question.get("prompt_md"),
+        image_url=question.get("image_url"),
         choices=choices,
         prefix=f"ap_q_{question_id}",
         is_frq=is_frq,

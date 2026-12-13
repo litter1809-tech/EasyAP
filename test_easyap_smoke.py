@@ -14,7 +14,7 @@ from scoring import (
     update_rating,
 )
 from supabase_client import format_eastern, parse_utc
-from ui_theme import course_unit_labels, plain_math
+from ui_theme import _resolve_image_source, course_unit_labels, plain_math
 
 
 def test_accuracy_and_ap_score() -> None:
@@ -34,6 +34,13 @@ def test_rolling_window_ap_score() -> None:
     summary = summarize_attempts(early + recent, course_slug="ap-physics-c-mech")
     assert summary.accuracy_pct == 60.0
     assert summary.estimated_ap_score == 5
+
+
+def test_resolve_image_source() -> None:
+    assert _resolve_image_source(None) is None
+    assert _resolve_image_source("https://example.com/chart.png") == "https://example.com/chart.png"
+    assert _resolve_image_source("assets/diagrams/ap-physics-1/p1-vis-vt-01.png") is not None
+    assert _resolve_image_source("assets/diagrams/does-not-exist.png") is None
 
 
 def test_summary_uses_accuracy() -> None:
