@@ -307,12 +307,11 @@ def select_adaptive_question(
     def distance(question: dict[str, Any]) -> tuple[float, str]:
         item_rating = float(question.get("elo_rating") or DEFAULT_RATING)
         qid = str(question.get("id"))
-        tie = (
-            hashlib.blake2b(f"{seed}:{qid}".encode(), digest_size=8).hexdigest()
-            if seed is not None
-            else qid
-        )
-        return abs(item_rating - float(target_rating)), tie
+        if seed is None:
+            return abs(item_rating - float(target_rating)), qid
+        digest = hashlib.blake2b(f"{seed}:{qid}".encode(), digest_size=8).digest()
+        jitter = (int.from_bytes(digest[:2], "big") % 101) - 50
+        return abs((item_rating + jitter) - float(target_rating)), digest.hex()
 
     return min(pool, key=distance)
 
