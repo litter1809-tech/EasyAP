@@ -159,6 +159,7 @@ def validate_batch(questions: list[dict], *, expected_count: int, expected_units
             assert len(set(rendered)) == 4, f"Duplicate rendered choices in {q['seed_key']}: {rendered}"
             for i in range(4):
                 assert "000000" not in choices[i]["text"], f"Float artifact in {q['seed_key']}"
+                assert choices[i]["text"] not in ("zoo", "nan", "oo", "-oo"), f"SymPy infinity/nan in {q['seed_key']}"
                 for j in range(i + 1, 4):
                     assert not is_equivalent(choices[i]["text"], choices[j]["text"]), (
                         f"Equivalent choices in {q['seed_key']}: {choices[i]['text']} vs {choices[j]['text']}"
