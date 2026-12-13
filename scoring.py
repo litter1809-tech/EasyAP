@@ -27,6 +27,30 @@ _ACCURACY_CUTOFFS: tuple[tuple[float, int], ...] = (
     (80.0, 3),
     (90.0, 4),
 )
+_RECENT_WINDOW = 30
+_CURVE_STEM_HARD: tuple[tuple[float, int], ...] = ((25.0, 1), (38.0, 2), (50.0, 3), (65.0, 4))
+_CURVE_STEM_STD: tuple[tuple[float, int], ...] = ((32.0, 1), (45.0, 2), (60.0, 3), (75.0, 4))
+_CURVE_HUMANITIES: tuple[tuple[float, int], ...] = ((38.0, 1), (52.0, 2), (68.0, 3), (82.0, 4))
+_COURSE_CURVES: dict[str, tuple[tuple[float, int], ...]] = {
+    "ap-physics-c-mech": _CURVE_STEM_HARD,
+    "ap-physics-c-em": _CURVE_STEM_HARD,
+    "ap-calc-bc": _CURVE_STEM_HARD,
+    "ap-physics-1": _CURVE_STEM_HARD,
+    "ap-calc-ab": _CURVE_STEM_STD,
+    "ap-chemistry": _CURVE_STEM_STD,
+    "ap-biology": _CURVE_STEM_STD,
+    "ap-statistics": _CURVE_STEM_STD,
+    "ap-precalculus": _CURVE_STEM_STD,
+    "ap-csa": _CURVE_STEM_STD,
+    "ap-microeconomics": _CURVE_STEM_STD,
+    "ap-macroeconomics": _CURVE_STEM_STD,
+    "ap-us-history": _CURVE_HUMANITIES,
+    "ap-world-history": _CURVE_HUMANITIES,
+    "ap-us-gov": _CURVE_HUMANITIES,
+    "ap-english-lang": _CURVE_HUMANITIES,
+    "ap-psychology": _CURVE_HUMANITIES,
+    "ap-csp": _CURVE_HUMANITIES,
+}
 
 _SAFE_EXPR_RE = re.compile(r"^[0-9A-Za-z_+\-*/^().,\s]+$")
 _ATTR_ACCESS_RE = re.compile(r"[A-Za-z]\.|\.[A-Za-z]")
@@ -123,9 +147,10 @@ def update_rating(
     return new_rating, new_rd
 
 
-def ap_score_from_accuracy(accuracy_pct: float) -> int:
-    """Map course accuracy from 0 to 100 percent to an estimated AP score from 1 to 5."""
-    for cutoff, score in _ACCURACY_CUTOFFS:
+def ap_score_from_accuracy(accuracy_pct: float, course_slug: str | None = None) -> int:
+    """Map course accuracy (0-100%) to an estimated AP score (1-5) using course curves."""
+    cutoffs = _COURSE_CURVES.get(course_slug or "", _ACCURACY_CUTOFFS)
+    for cutoff, score in cutoffs:
         if float(accuracy_pct) < cutoff:
             return score
     return 5
@@ -295,6 +320,7 @@ def attempt_question(attempt: dict[str, Any]) -> dict[str, Any]:
 def summarize_attempts(
     attempts: Sequence[dict[str, Any]],
     progress: dict[str, Any] | None = None,
+    course_slug: str | None = None,
 ) -> CourseSummary:
     """Build a course-filtered AP score and weak-unit summary from attempts."""
     progress = progress or {}
@@ -329,8 +355,14 @@ def summarize_attempts(
         if row.get("is_correct"):
             totals["correct"] += 1
 
+    if len(ordered) >= MIN_ATTEMPTS_FOR_SCORE:
+        recent = ordered[-_RECENT_WINDOW:]
+        score_accuracy = 100.0 * sum(bool(row.get("is_correct")) for row in recent) / len(recent)
+    else:
+        score_accuracy = accuracy_pct
+
     ap_score = (
-        ap_score_from_accuracy(accuracy_pct)
+        ap_score_from_accuracy(score_accuracy, course_slug=course_slug)
         if attempts_count >= MIN_ATTEMPTS_FOR_SCORE
         else None
     )

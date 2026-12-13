@@ -22,6 +22,18 @@ def test_accuracy_and_ap_score() -> None:
     assert accuracy_from_progress({"attempts_count": 0, "correct_count": 0}) == 0.0
     values = (0, 49.9, 50, 64.9, 65, 79.9, 80, 89.9, 90, 100)
     assert [ap_score_from_accuracy(value) for value in values] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+    assert ap_score_from_accuracy(66.0, "ap-physics-c-mech") == 5
+    assert ap_score_from_accuracy(76.0, "ap-chemistry") == 5
+    assert ap_score_from_accuracy(76.0, "ap-us-history") == 4
+    assert ap_score_from_accuracy(83.0, "ap-us-history") == 5
+
+
+def test_rolling_window_ap_score() -> None:
+    early = [{"is_correct": False, "created_at": f"2026-12-10T00:{i:02d}:00Z"} for i in range(20)]
+    recent = [{"is_correct": True, "created_at": f"2026-12-11T00:{i:02d}:00Z"} for i in range(30)]
+    summary = summarize_attempts(early + recent, course_slug="ap-physics-c-mech")
+    assert summary.accuracy_pct == 60.0
+    assert summary.estimated_ap_score == 5
 
 
 def test_summary_uses_accuracy() -> None:

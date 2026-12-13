@@ -25,7 +25,7 @@ from ui_theme import course_unit_labels, hud, topbar
 def _load_course(db, user_id: str, course: dict) -> tuple[CourseSummary, list[dict]]:
     progress = db.get_course_progress(user_id, course["slug"])
     attempts = db.list_attempts(user_id, course["slug"], limit=300)
-    return summarize_attempts(attempts, progress), attempts
+    return summarize_attempts(attempts, progress, course_slug=course["slug"]), attempts
 
 
 def _render_score_card(summary) -> None:
