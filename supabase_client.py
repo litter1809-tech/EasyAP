@@ -437,13 +437,15 @@ def cached_questions(
     course_slug: str,
     unit_number: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Cache read-only active questions per (course, unit) in session state."""
+    """Cache non-empty active questions per (course, unit) in session state."""
     cache = st.session_state.setdefault("_questions_cache", {})
     key = (course_slug, unit_number)
-    if key in cache:
-        return cache[key]
+    cached = cache.get(key)
+    if cached:
+        return cached
     questions = db.list_questions(course_slug, unit_number)
-    cache[key] = questions
+    if questions:
+        cache[key] = questions
     return questions
 
 
