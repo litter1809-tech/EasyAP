@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from formula_sheets import get_formula_sheet
 from scoring import (
     accuracy_from_progress,
     check_frq_answer,
@@ -40,25 +41,6 @@ from ui_theme import (
 )
 
 _DESMOS_URL = "https://www.desmos.com/calculator"
-
-_FORMULA_SHEET = """
-**Mechanics**
-- $F_{net} = ma$
-- $K = \\frac{1}{2}mv^2$
-- $p = mv$
-- $W = \\Delta K$
-
-**Electricity and Magnetism**
-- $F = k\\frac{q_1q_2}{r^2}$
-- $E = k\\frac{q}{r^2}$
-- $V = IR$
-- $P = I^2R$
-
-**Chemistry**
-- $n = \\frac{m}{M}$
-- $pH = -\\log[H^+]$
-- $Q = mc\\Delta T$
-"""
 
 
 def _unit_filter_options(course: dict) -> dict[str, int | None]:
@@ -109,7 +91,8 @@ def _sync_practice_state(filter_key: tuple[str, int | None]) -> dict:
 
 def _render_tools(course: dict) -> None:
     has_desmos = bool(course.get("has_desmos"))
-    has_sheet = bool(course.get("has_formula_sheet"))
+    sheet_md = get_formula_sheet(course.get("slug"))
+    has_sheet = bool(course.get("has_formula_sheet")) and bool(sheet_md)
     if not has_desmos and not has_sheet:
         floating_desmos(False, _DESMOS_URL)
         return
@@ -127,7 +110,7 @@ def _render_tools(course: dict) -> None:
     if has_sheet:
         with columns[-1]:
             with st.expander("Formula sheet", expanded=False):
-                st.markdown(_FORMULA_SHEET)
+                st.markdown(sheet_md)
 
 
 def _hint_text(is_math: bool) -> str:
