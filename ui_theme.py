@@ -830,14 +830,15 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 "padding:8px 12px",
                 "background:#F8FAFC",
                 "border-bottom:1px solid #E2E8F0",
-                "cursor:move",
+                "cursor:grab",
                 "user-select:none",
+                "touch-action:none",
                 "flex:0 0 auto"
             ].join(";");
 
             const title = doc.createElement("span");
             title.textContent = "Desmos Graphing Calculator";
-            title.style.cssText = "font-size:13px;font-weight:700;color:#0F172A;";
+            title.style.cssText = "font-size:13px;font-weight:700;color:#0F172A;pointer-events:none;";
 
             const actions = doc.createElement("div");
             actions.style.cssText = "display:flex;align-items:center;gap:10px;";
@@ -873,8 +874,8 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
             }});
 
             let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
-            bar.addEventListener("mousedown", (e) => {{
-                if (e.target === closeBtn || e.target === ext) return;
+            bar.addEventListener("pointerdown", (e) => {{
+                if (e.button !== 0 || e.target === closeBtn || e.target === ext) return;
                 dragging = true;
                 const rect = win.getBoundingClientRect();
                 win.style.left = rect.left + "px";
@@ -885,11 +886,14 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 startTop = rect.top;
                 startX = e.clientX;
                 startY = e.clientY;
+                bar.style.cursor = "grabbing";
                 frame.style.pointerEvents = "none";
+                if (bar.setPointerCapture) bar.setPointerCapture(e.pointerId);
                 e.preventDefault();
+                e.stopPropagation();
             }});
 
-            doc.addEventListener("mousemove", (e) => {{
+            bar.addEventListener("pointermove", (e) => {{
                 if (!dragging) return;
                 const maxL = Math.max(0, window.parent.innerWidth - 120);
                 const maxT = Math.max(0, window.parent.innerHeight - 60);
@@ -899,11 +903,17 @@ def floating_desmos(open_now: bool, url: str = "https://www.desmos.com/calculato
                 win.style.top = nextT + "px";
             }});
 
-            doc.addEventListener("mouseup", () => {{
+            const stopDrag = (e) => {{
                 if (!dragging) return;
                 dragging = false;
+                bar.style.cursor = "grab";
                 frame.style.pointerEvents = "auto";
-            }});
+                if (bar.releasePointerCapture && e && e.pointerId !== undefined) {{
+                    try {{ bar.releasePointerCapture(e.pointerId); }} catch (_) {{}}
+                }}
+            }};
+            bar.addEventListener("pointerup", stopDrag);
+            bar.addEventListener("pointercancel", stopDrag);
 
             actions.appendChild(ext);
             actions.appendChild(closeBtn);
