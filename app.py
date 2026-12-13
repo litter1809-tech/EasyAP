@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from formatting import format_math_markdown
 from supabase_client import (
     AuthResult,
     clear_session,
@@ -12,121 +13,22 @@ from supabase_client import (
     get_auth_db,
     get_db,
 )
+from ui_theme import answer_feedback, answer_input, footer, inject_css, render_explanation, wordmark
 
-APP_CSS = """
-<style>
-:root {
-    --ap-paper: #F7F5EF;
-    --ap-surface: #FFFFFF;
-    --ap-ink: #17211B;
-    --ap-muted: #5A655D;
-    --ap-forest: #0F6B4F;
-    --ap-amber: #A85A12;
-    --ap-line: #D9D4C7;
-    --ap-danger: #A83A1E;
+_SAMPLE_QUESTION = {
+    "prompt_md": "Evaluate lim_{x -> 3} (x^2 - 9) / (x - 3).",
+    "choices": [
+        {"key": "A", "text": "0"},
+        {"key": "B", "text": "3"},
+        {"key": "C", "text": "6"},
+        {"key": "D", "text": "The limit does not exist"},
+    ],
+    "correct_answer": "C",
+    "explanation_steps_md": (
+        "Factor the numerator as (x - 3)(x + 3). For x not equal to 3, cancel x - 3. "
+        "Substitute x = 3 into x + 3 to get 6."
+    ),
 }
-.stApp {
-    background-color: var(--ap-paper);
-    color: var(--ap-ink);
-}
-.block-container {
-    max-width: 1180px;
-    padding-top: 1.1rem;
-    padding-bottom: 2.5rem;
-}
-.ap-brand {
-    font-size: 1.35rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    color: var(--ap-ink);
-}
-.ap-brand span {
-    color: var(--ap-forest);
-}
-.ap-hero {
-    max-width: 44rem;
-    padding: 2.2rem 0 1.2rem 0;
-}
-.ap-hero h1 {
-    font-size: clamp(2.2rem, 4.4vw, 3.4rem);
-    line-height: 1.04;
-    letter-spacing: -0.035em;
-    margin: 0 0 0.9rem 0;
-    color: var(--ap-ink);
-}
-.ap-hero p {
-    font-size: 1.08rem;
-    line-height: 1.6;
-    color: var(--ap-muted);
-    margin: 0;
-}
-.ap-card {
-    background-color: var(--ap-surface);
-    border: 1px solid var(--ap-line);
-    border-radius: 12px;
-    padding: 1rem 1.15rem;
-    margin-bottom: 0.9rem;
-}
-.ap-score {
-    font-size: 3.6rem;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -0.05em;
-    color: var(--ap-forest);
-}
-.ap-score-label {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--ap-ink);
-}
-.ap-muted {
-    color: var(--ap-muted);
-    font-size: 0.92rem;
-    line-height: 1.5;
-}
-.ap-correct {
-    color: var(--ap-forest);
-    font-weight: 700;
-}
-.ap-wrong {
-    color: var(--ap-danger);
-    font-weight: 700;
-}
-.ap-topbar {
-    border-bottom: 1px solid var(--ap-line);
-    padding-bottom: 0.55rem;
-    margin-bottom: 1.1rem;
-}
-.ap-footer {
-    border-top: 1px solid var(--ap-line);
-    margin-top: 2.2rem;
-    padding-top: 1rem;
-    color: var(--ap-muted);
-    font-size: 0.8rem;
-    line-height: 1.5;
-}
-.ap-footer a {
-    color: var(--ap-forest);
-    text-decoration: none;
-}
-.ap-footer a:hover {
-    text-decoration: underline;
-}
-div.stButton > button {
-    border-radius: 8px;
-    font-weight: 650;
-    min-height: 2.75rem;
-}
-div[data-testid="stMetricValue"] {
-    font-size: 1.6rem;
-    letter-spacing: -0.02em;
-}
-</style>
-"""
-
-
-def _inject_css() -> None:
-    st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
 def _init_state() -> None:
@@ -136,6 +38,9 @@ def _init_state() -> None:
         "refresh_token": None,
         "selected_course_slug": None,
         "practice_state": {},
+        "_sample_submitted": False,
+        "_sample_answer": None,
+        "_sample_open": False,
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -146,99 +51,134 @@ def _apply_auth(result: AuthResult) -> None:
     st.session_state["access_token"] = result.access_token
     st.session_state["refresh_token"] = result.refresh_token
     st.session_state.pop("_db_cache", None)
+    st.session_state["_sample_submitted"] = False
+    st.session_state["_sample_answer"] = None
 
 
-def _render_footer() -> None:
-    st.markdown(
-        '<div class="ap-footer">'
-        "EasyAP is an independent study tool and is not affiliated with or endorsed by "
-        "the College Board. AP is a trademark of the College Board. Scores shown in the app "
-        "are estimates from practice performance, not official exam results."
-        "</div>",
-        unsafe_allow_html=True,
-    )
+def _render_sample_question() -> None:
+    submitted = bool(st.session_state.get("_sample_submitted"))
+    with st.container(border=True):
+        st.caption("Sample Question · AP Calculus AB · Unit 1")
+        st.markdown(format_math_markdown(_SAMPLE_QUESTION["prompt_md"]))
+        selected, _ = answer_input(
+            _SAMPLE_QUESTION["choices"],
+            prefix="ap_sample",
+            is_frq=False,
+            disabled=submitted,
+        )
+        if not submitted:
+            if st.button(
+                "Submit Answer",
+                type="primary",
+                key="ap_sample_submit",
+                use_container_width=True,
+            ):
+                if selected is None:
+                    st.error("Select an answer choice before submitting.")
+                else:
+                    st.session_state["_sample_submitted"] = True
+                    st.session_state["_sample_answer"] = selected
+                    st.rerun()
+            return
+
+        chosen = st.session_state.get("_sample_answer")
+        answer_feedback(
+            is_correct=chosen == _SAMPLE_QUESTION["correct_answer"],
+            selected_answer=chosen,
+            correct_answer="C. 6",
+        )
+        render_explanation(
+            _SAMPLE_QUESTION["explanation_steps_md"],
+            meta=[("Course", "AP Calculus AB"), ("Unit", "1 · Limits")],
+        )
+        if st.button("Try Another", key="ap_sample_reset", use_container_width=True):
+            st.session_state["_sample_submitted"] = False
+            st.session_state["_sample_answer"] = None
+            st.session_state.pop("ap_sample_mcq", None)
+            st.session_state.pop("ap_sample_struck", None)
+            st.rerun()
+
+
+def _render_auth_forms() -> None:
+    url, key = credentials()
+    if not url or not key:
+        st.error(
+            "Supabase credentials are missing. Add SUPABASE_URL and "
+            "SUPABASE_ANON_KEY to .streamlit/secrets.toml or .env."
+        )
+        return
+
+    db = get_auth_db(url, key)
+    sign_in_tab, sign_up_tab = st.tabs(["Log In", "Sign Up"])
+
+    with sign_in_tab:
+        with st.form("sign_in_form", border=False):
+            email = st.text_input("Email", key="sign_in_email")
+            password = st.text_input("Password", type="password", key="sign_in_password")
+            submitted = st.form_submit_button(
+                "Log In", type="primary", use_container_width=True
+            )
+        if submitted:
+            result = db.sign_in(email, password)
+            if result.ok:
+                _apply_auth(result)
+                st.rerun()
+            st.error(result.error or "Unable to sign in.")
+
+    with sign_up_tab:
+        with st.form("sign_up_form", border=False):
+            new_email = st.text_input("Email", key="sign_up_email")
+            new_password = st.text_input(
+                "Password (minimum 8 characters)", type="password", key="sign_up_password"
+            )
+            created = st.form_submit_button(
+                "Create Account", type="primary", use_container_width=True
+            )
+        if created:
+            result = db.sign_up(new_email, new_password)
+            if result.ok and result.needs_email_confirmation:
+                st.success(
+                    "Account created. Check your email inbox, confirm the address, then log in."
+                )
+            elif result.ok:
+                _apply_auth(result)
+                st.rerun()
+            else:
+                st.error(result.error or "Unable to create the account.")
 
 
 def _render_auth_gate() -> None:
-    intro, form = st.columns([1.15, 0.85], gap="large")
+    intro_col, form_col = st.columns([1.15, 0.85], gap="large")
 
-    with intro:
-        st.markdown(
-            '<div class="ap-hero">'
-            "<h1>Adaptive AP practice, organized by course and CED unit.</h1>"
-            "<p>Practice original questions, check free responses with symbolic math, and "
-            "track an estimated AP score from 1 to 5 in Eastern Time.</p>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            '<div class="ap-card">'
-            '<div class="ap-score-label">Wave 1 launch scope</div>'
-            '<div class="ap-muted">17 high-leverage AP courses, CED-aligned units, '
-            "SymPy-verified math and physics checkpoints, and per-course Elo tracking.</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
-    with form:  # noqa: SIM117
+    with intro_col:
         with st.container(border=True):
-            st.markdown('<div class="ap-brand">Easy<span>AP</span></div>', unsafe_allow_html=True)
-            url, key = credentials()
-            if not url or not key:
-                st.error(
-                    "Supabase credentials are missing. Add SUPABASE_URL and "
-                    "SUPABASE_ANON_KEY to .streamlit/secrets.toml or .env."
-                )
-                return
+            st.markdown(wordmark("2rem"), unsafe_allow_html=True)
+            st.markdown(
+                "### Adaptive AP practice, organized by course and CED unit"
+            )
+            st.markdown(
+                "Practice original questions, check free responses with symbolic math, "
+                "and track an estimated AP score from 1 to 5."
+            )
+            st.markdown(
+                "Sign in to save your progress, keep a streak, and see which units "
+                "still need work before exam day."
+            )
+            _render_auth_forms()
 
-            db = get_auth_db(url, key)
-            sign_in_tab, sign_up_tab = st.tabs(["Sign in", "Create account"])
-
-            with sign_in_tab:
-                with st.form("sign_in_form"):
-                    email = st.text_input("Email", key="sign_in_email")
-                    password = st.text_input(
-                        "Password", type="password", key="sign_in_password"
-                    )
-                    submitted = st.form_submit_button("Sign in", type="primary")
-                if submitted:
-                    result = db.sign_in(email, password)
-                    if result.ok:
-                        _apply_auth(result)
-                        st.rerun()
-                    st.error(result.error or "Unable to sign in.")
-
-            with sign_up_tab:
-                with st.form("sign_up_form"):
-                    new_email = st.text_input("Email", key="sign_up_email")
-                    new_password = st.text_input(
-                        "Password", type="password", key="sign_up_password"
-                    )
-                    st.caption("Use at least 8 characters.")
-                    created = st.form_submit_button("Create account", type="primary")
-                if created:
-                    result = db.sign_up(new_email, new_password)
-                    if result.ok and result.needs_email_confirmation:
-                        st.info("Check your email to confirm the account, then sign in.")
-                    elif result.ok:
-                        _apply_auth(result)
-                        st.rerun()
-                    else:
-                        st.error(result.error or "Unable to create the account.")
-
-
-def _render_topbar(db) -> None:
-    brand, account, sign_out = st.columns([0.62, 0.26, 0.12], vertical_alignment="center")
-    with brand:
-        st.markdown('<div class="ap-brand">Easy<span>AP</span></div>', unsafe_allow_html=True)
-    with account:
-        user = current_user() or {}
-        st.caption(f"Signed in as {user.get('email', 'student')}")
-    with sign_out:
-        if st.button("Sign out", key="sign_out_button", use_container_width=True):
-            db.sign_out()
-            clear_session()
-            st.rerun()
+    with form_col:
+        with st.container(border=True):
+            st.markdown("**Wave 1 launch scope**")
+            st.caption(
+                "17 high-leverage AP courses, CED-aligned units, SymPy-verified math and "
+                "physics checkpoints, and per-course Elo tracking."
+            )
+            st.caption("Courses in this wave: Calculus AB and BC, Physics C: Mechanics "
+                       "and E&M, Physics 1, Precalculus, Statistics, Computer Science A "
+                       "and Principles, Chemistry, Biology, US History, World History, "
+                       "Psychology, Macro and Microeconomics, and US Government.")
+        if st.toggle("Try a sample question (no sign-up required)", key="_sample_open"):
+            _render_sample_question()
 
 
 def main() -> None:
@@ -248,12 +188,12 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="collapsed",
     )
-    _inject_css()
+    inject_css()
     _init_state()
 
     if not current_user():
         _render_auth_gate()
-        _render_footer()
+        footer()
         return
 
     db = get_db()
@@ -262,7 +202,7 @@ def main() -> None:
             "Unable to create a Supabase session. Check the credentials and sign in again."
         )
         clear_session()
-        _render_footer()
+        footer()
         return
 
     navigation = st.navigation(
@@ -272,11 +212,8 @@ def main() -> None:
         ],
         position="hidden",
     )
-
-    st.markdown('<div class="ap-topbar"></div>', unsafe_allow_html=True)
-    _render_topbar(db)
     navigation.run()
-    _render_footer()
+    footer()
 
 
 if __name__ == "__main__":

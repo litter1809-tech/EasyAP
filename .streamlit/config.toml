@@ -1,11 +1,11 @@
 [theme]
 base = "light"
-primaryColor = "#0F6B4F"
-backgroundColor = "#F7F5EF"
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#17211B"
+textColor = "#0F172A"
 font = "sans serif"
-baseRadius = "0.6rem"
+baseRadius = "0.75rem"
 showWidgetBorder = true
 
 [browser]

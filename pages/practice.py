@@ -13,12 +13,31 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scoring import (
-    DEFAULT_RATING,
+    accuracy_from_progress,
     check_frq_answer,
     mcq_is_correct,
     select_adaptive_question,
+    target_rating_for_accuracy,
 )
-from supabase_client import current_user, current_user_id, get_db
+from supabase_client import (
+    cached_courses,
+    cached_questions,
+    current_user,
+    current_user_id,
+    get_db,
+)
+from ui_theme import (
+    answer_feedback,
+    course_unit_labels,
+    hint,
+    hud,
+    plain_math,
+    question_workspace,
+    render_explanation,
+    topbar,
+)
+
+_DESMOS_URL = "https://www.desmos.com/calculator"
 
 _FORMULA_SHEET = """
 **Mechanics**
@@ -40,45 +59,29 @@ _FORMULA_SHEET = """
 """
 
 
-def _load_questions(db, course_slug: str, unit_number: int | None) -> list[dict]:
-    return db.list_questions(course_slug, unit_number)
-
-
-def _unit_labels(course: dict) -> dict[str, int | None]:
-    unit_titles = course.get("unit_titles") or {}
-    if isinstance(unit_titles, list):
-        unit_titles = {str(index + 1): title for index, title in enumerate(unit_titles)}
-
+def _unit_filter_options(course: dict) -> dict[str, int | None]:
     labels: dict[str, int | None] = {"All units": None}
-    numbers: list[int] = []
-    for key in unit_titles:
-        try:
-            numbers.append(int(key))
-        except (TypeError, ValueError):
-            continue
-    if not numbers:
-        return labels
-    for number in sorted(set(numbers)):
-        title = unit_titles.get(str(number), "Unit summary")
-        labels[f"Unit {number}: {title}"] = number
+    for number, label in course_unit_labels(course).items():
+        labels[label] = number
     return labels
 
 
-def _choices(question: dict) -> dict[str, str]:
+def _choices(question: dict) -> list[dict]:
     raw_choices = question.get("choices_json") or []
-    return {
-        str(choice.get("key")): str(choice.get("text"))
+    return [
+        {"key": str(choice.get("key")), "text": str(choice.get("text") or "")}
         for choice in raw_choices
         if isinstance(choice, dict) and choice.get("key")
-    }
+    ]
 
 
 def _correct_answer_text(question: dict, choices: dict[str, str], is_frq: bool) -> str:
     if is_frq:
         accepted = question.get("accepted_answers_json") or []
-        return ", ".join(str(answer) for answer in accepted[:3]) or "See the explanation."
+        formatted = [plain_math(answer) for answer in accepted[:3]]
+        return ", ".join(formatted) or "see the explanation"
     key = str(question.get("correct_answer") or "")
-    return f"{key}. {choices.get(key, '')}".strip()
+    return f"{key}. {plain_math(choices.get(key, ''))}".strip()
 
 
 def _sync_practice_state(filter_key: tuple[str, int | None]) -> dict:
@@ -95,28 +98,61 @@ def _sync_practice_state(filter_key: tuple[str, int | None]) -> dict:
                 "shown_at": None,
                 "submitted": False,
                 "is_correct": None,
+                "elapsed": 0,
             }
         )
     st.session_state["practice_state"] = state
     return state
 
 
-def _render_tools(course: dict, progress: dict) -> None:
-    st.markdown("### Session")
-    rating, attempts, streak = st.columns(3)
-    rating.metric("Rating", f"{float(progress.get('rating') or 0):.0f}")
-    attempts.metric("Attempts", int(progress.get("attempts_count") or 0))
-    streak.metric("Streak", int(progress.get("current_streak") or 0))
+def _render_tools(course: dict) -> None:
+    has_desmos = bool(course.get("has_desmos"))
+    has_sheet = bool(course.get("has_formula_sheet"))
+    if not has_desmos and not has_sheet:
+        return
+    columns = st.columns(2 if has_desmos and has_sheet else 1)
+    if has_desmos:
+        with columns[0]:
+            with st.expander("Desmos Graphing Calculator", expanded=False):
+                st.link_button("Open Desmos in New Tab", _DESMOS_URL, use_container_width=True)
+                st.caption(
+                    "Graph both sides of an equation and click the intersection, "
+                    "or type the expression directly to inspect values."
+                )
+    if has_sheet:
+        with columns[-1]:
+            with st.expander("Formula sheet", expanded=False):
+                st.markdown(_FORMULA_SHEET)
 
-    if course.get("has_desmos"):
-        st.link_button(
-            "Open Desmos",
-            "https://www.desmos.com/calculator",
-            use_container_width=True,
+
+def _hint_text(is_math: bool) -> str:
+    if is_math:
+        return (
+            "Tip: graph both sides of the equation in Desmos, or substitute the "
+            "answer choices to see which one satisfies the condition."
         )
-    if course.get("has_formula_sheet"):
-        with st.expander("Formula sheet", expanded=False):
-            st.markdown(_FORMULA_SHEET)
+    return (
+        "Tip: hover any choice and click ⊘ to eliminate options that contradict "
+        "the question being asked."
+    )
+
+
+def _advance_question(state: dict, question_id: str, total: int) -> None:
+    seen = set(state.get("seen_ids") or [])
+    seen.add(question_id)
+    if len(seen) >= total:
+        seen = {question_id}
+    state.update(
+        {
+            "question_id": None,
+            "shown_at": None,
+            "submitted": False,
+            "is_correct": None,
+            "elapsed": 0,
+            "seen_ids": sorted(seen),
+        }
+    )
+    st.session_state["practice_state"] = state
 
 
 def main() -> None:
@@ -132,7 +168,7 @@ def main() -> None:
         st.stop()
 
     try:
-        courses = db.list_courses()
+        courses = cached_courses(db)
     except Exception:  # noqa: BLE001
         st.error("Could not load courses. Refresh the page and try again.")
         st.stop()
@@ -141,6 +177,8 @@ def main() -> None:
         st.warning("No courses found. Run seed.sql against the Supabase project first.")
         st.stop()
 
+    topbar("practice", "Practice")
+
     course_by_slug = {course["slug"]: course for course in courses}
     course_slugs = list(course_by_slug)
     saved = st.session_state.get("selected_course_slug")
@@ -148,24 +186,27 @@ def main() -> None:
         saved = course_slugs[0]
         st.session_state["selected_course_slug"] = saved
 
-    selected_slug = st.selectbox(
-        "Course",
-        options=course_slugs,
-        format_func=lambda slug: course_by_slug[slug]["title"],
-        key="selected_course_slug",
-    )
+    filter_col, unit_col = st.columns(2)
+    with filter_col:
+        selected_slug = st.selectbox(
+            "Course",
+            options=course_slugs,
+            format_func=lambda slug: course_by_slug[slug]["title"],
+            key="selected_course_slug",
+        )
     course = course_by_slug[selected_slug]
 
-    unit_labels = _unit_labels(course)
-    selected_unit_label = st.selectbox(
-        "Unit",
-        options=list(unit_labels),
-        key=f"practice_unit_{selected_slug}",
-    )
+    unit_labels = _unit_filter_options(course)
+    with unit_col:
+        selected_unit_label = st.selectbox(
+            "Unit",
+            options=list(unit_labels),
+            key=f"practice_unit_{selected_slug}",
+        )
     unit_number = unit_labels[selected_unit_label]
 
     try:
-        questions = _load_questions(db, selected_slug, unit_number)
+        questions = cached_questions(db, selected_slug, unit_number)
         progress = db.get_course_progress(user_id, selected_slug)
     except Exception:  # noqa: BLE001
         st.error("Could not load practice data. Refresh the page and try again.")
@@ -180,9 +221,14 @@ def main() -> None:
     question_id = state.get("question_id")
 
     if question_id not in question_by_id:
+        accuracy_pct = accuracy_from_progress(progress)
+        target_rating = target_rating_for_accuracy(
+            accuracy_pct,
+            int(progress.get("attempts_count") or 0),
+        )
         next_question = select_adaptive_question(
             questions,
-            float(progress.get("rating") or DEFAULT_RATING),
+            target_rating,
             set(state.get("seen_ids") or []),
         )
         if next_question is None:
@@ -206,112 +252,114 @@ def main() -> None:
 
     is_frq = question.get("question_type") == "frq_checkpoint"
     choices = _choices(question)
+    choice_text = {choice["key"]: choice["text"] for choice in choices}
     submitted = bool(state.get("submitted"))
 
-    question_col, tools_col = st.columns([0.72, 0.28], gap="large")
-    with question_col:
-        st.caption(
-            f"Unit {question.get('unit_number')} | {question.get('topic_tag', 'practice')} | "
-            f"{'Free response' if is_frq else 'Multiple choice'} | "
-            f"{len(questions)} questions in filter"
+    right_badges = [
+        f"Accuracy {accuracy_from_progress(progress):.0f}%",
+        f"Streak {int(progress.get('current_streak') or 0)}",
+    ]
+    accent = None
+    if submitted:
+        accent = (
+            f"Unit {question.get('unit_number')} · {question.get('topic_tag', 'practice')} · "
+            f"Elo {question.get('elo_rating', 'n/a')}"
         )
-        st.markdown(question.get("prompt_md") or "Question prompt unavailable.")
-        st.write("")
+    hud(
+        left=[
+            selected_unit_label if unit_number is not None else "All units",
+            f"Question #{len(state.get('seen_ids') or []) + 1}",
+        ],
+        right=right_badges + ([f"{state.get('elapsed', 0)}s"] if submitted else []),
+        accent=accent,
+    )
+    _render_tools(course)
 
-        if is_frq:
-            response = st.text_area(
-                "Your answer",
-                key=f"frq_answer_{question_id}",
-                disabled=submitted,
-                placeholder="Enter an exact value or expression, for example 3/2",
-            )
-        else:
-            response = st.radio(
-                "Choose one answer",
-                options=list(choices),
-                format_func=lambda key: f"{key}. {choices[key]}",
-                index=None,
-                key=f"mcq_answer_{question_id}",
-                disabled=submitted,
-            )
+    submit_clicked = False
+    next_clicked = False
 
+    def _render_footer() -> None:
+        nonlocal submit_clicked, next_clicked
         if not submitted:
             if st.button(
-                "Submit answer",
+                "Submit Answer",
                 type="primary",
                 key=f"submit_{question_id}",
                 use_container_width=True,
             ):
-                clean_response = "" if response is None else str(response).strip()
-                if not clean_response:
-                    st.warning("Choose an answer first." if not is_frq else "Enter an answer first.")
-                else:
-                    is_correct = (
-                        check_frq_answer(
-                            clean_response,
-                            question.get("accepted_answers_json") or [],
-                        )
-                        if is_frq
-                        else mcq_is_correct(clean_response, question.get("correct_answer"))
-                    )
-                    elapsed = time.time() - float(state.get("shown_at") or time.time())
-                    try:
-                        db.record_attempt(
-                            user_id,
-                            question,
-                            clean_response,
-                            is_correct,
-                            elapsed,
-                        )
-                    except Exception:  # noqa: BLE001
-                        st.error("Could not log that attempt. Check the connection and try again.")
-                    else:
-                        state.update(
-                            {
-                                "submitted": True,
-                                "is_correct": is_correct,
-                                "response": clean_response,
-                            }
-                        )
-                        st.rerun()
-        else:
-            if state.get("is_correct"):
-                st.markdown('<div class="ap-correct">Correct.</div>', unsafe_allow_html=True)
-            else:
-                st.markdown('<div class="ap-wrong">Not quite.</div>', unsafe_allow_html=True)
-                st.markdown(
-                    f"**Correct answer:** {_correct_answer_text(question, choices, is_frq)}"
-                )
+                submit_clicked = True
+            hint(_hint_text(bool(course.get("has_desmos"))))
+            return
 
-            with st.expander("Step-by-step explanation", expanded=True):
-                st.markdown(
-                    question.get("explanation_steps_md") or "No explanation available."
-                )
+        answer_feedback(
+            is_correct=bool(state.get("is_correct")),
+            selected_answer=str(state.get("response") or ""),
+            correct_answer=_correct_answer_text(question, choice_text, is_frq),
+        )
+        if st.button(
+            "Next Question",
+            type="primary",
+            key=f"next_{question_id}",
+            use_container_width=True,
+        ):
+            next_clicked = True
 
-            if st.button(
-                "Next question",
-                type="primary",
-                key=f"next_{question_id}",
-                use_container_width=True,
-            ):
-                seen = set(state.get("seen_ids") or [])
-                seen.add(question_id)
-                if len(seen) >= len(questions):
-                    seen = {question_id}
-                state.update(
-                    {
-                        "question_id": None,
-                        "shown_at": None,
-                        "submitted": False,
-                        "is_correct": None,
-                        "seen_ids": sorted(seen),
-                    }
-                )
-                st.session_state["practice_state"] = state
-                st.rerun()
+    selected_mcq, raw_frq = question_workspace(
+        prompt_md=question.get("prompt_md"),
+        choices=choices,
+        prefix=f"ap_q_{question_id}",
+        is_frq=is_frq,
+        disabled=submitted,
+        right_footer=_render_footer,
+    )
 
-    with tools_col:
-        _render_tools(course, progress)
+    if submitted:
+        render_explanation(
+            question.get("explanation_steps_md"),
+            meta=[
+                ("Unit", f"{question.get('unit_number')}"),
+                ("Topic", str(question.get("topic_tag", "practice"))),
+                ("Format", "Free response" if is_frq else "Multiple choice"),
+                ("Time", f"{state.get('elapsed', 0)}s"),
+            ],
+        )
+        if next_clicked:
+            _advance_question(state, question_id, len(questions))
+            st.rerun()
+        return
+
+    if not submit_clicked:
+        return
+
+    clean_response = selected_mcq if not is_frq else raw_frq.strip()
+    if not clean_response:
+        st.error(
+            "Enter an answer first." if is_frq else "Choose an answer choice before submitting."
+        )
+        return
+
+    is_correct = (
+        check_frq_answer(clean_response, question.get("accepted_answers_json") or [])
+        if is_frq
+        else mcq_is_correct(clean_response, question.get("correct_answer"))
+    )
+    elapsed = max(1, round(time.time() - float(state.get("shown_at") or time.time())))
+    try:
+        db.record_attempt(user_id, question, clean_response, is_correct, elapsed)
+    except Exception:  # noqa: BLE001
+        st.error("Could not log that attempt. Check the connection and try again.")
+        return
+
+    state.update(
+        {
+            "submitted": True,
+            "is_correct": is_correct,
+            "response": clean_response,
+            "elapsed": elapsed,
+        }
+    )
+    st.session_state["practice_state"] = state
+    st.rerun()
 
 
 main()

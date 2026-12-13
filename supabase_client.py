@@ -16,9 +16,7 @@ from supabase import Client, ClientOptions, create_client
 from scoring import (
     DEFAULT_RATING,
     DEFAULT_RD,
-    CourseSummary,
     clamp_elapsed_seconds,
-    summarize_attempts,
     update_rating,
 )
 
@@ -96,12 +94,6 @@ def _read_secret(keys: tuple[str, ...]) -> str:
 def credentials() -> tuple[str, str]:
     """Return the Supabase URL and anon key from Streamlit secrets or .env."""
     return _read_secret(_SUPABASE_URL_KEYS), _read_secret(_SUPABASE_KEY_KEYS)
-
-
-def credentials_configured() -> bool:
-    """Return True when both Supabase credentials are available."""
-    url, key = credentials()
-    return bool(url and key)
 
 
 def create_supabase_client(
@@ -240,17 +232,6 @@ class EasyAPDB:
         )
         return [dict(row) for row in (response.data or [])]
 
-    def get_course(self, course_slug: str) -> dict[str, Any] | None:
-        response = (
-            self.client.table("courses")
-            .select("*")
-            .eq("slug", course_slug)
-            .limit(1)
-            .execute()
-        )
-        rows = response.data or []
-        return dict(rows[0]) if rows else None
-
     def list_questions(
         self,
         course_slug: str,
@@ -353,6 +334,7 @@ class EasyAPDB:
             "elapsed_seconds": clamp_elapsed_seconds(elapsed_seconds),
             "created_at": timestamp,
         }
+        # shortcut: two-step write without DB transaction; replace with a Supabase RPC if concurrent tabs or partial writes appear.
         self.client.table("attempts").insert(attempt_row).execute()
 
         progress_row = {
@@ -373,31 +355,6 @@ class EasyAPDB:
             .execute()
         )
         return progress_row
-
-    def get_course_summary(self, user_id: str, course_slug: str) -> CourseSummary:
-        attempts = self.list_attempts(user_id, course_slug, limit=500)
-        progress = self.get_course_progress(user_id, course_slug)
-        return summarize_attempts(attempts, progress)
-
-    def submit_suggestion(self, user_id: str | None, category: str, message: str) -> None:
-        clean_category = category.strip()
-        clean_message = message.strip()
-        if not clean_category:
-            raise ValueError("Category is required.")
-        if not clean_message or len(clean_message) > 600:
-            raise ValueError("Suggestion must be between 1 and 600 characters.")
-        payload = {
-            "id": str(uuid.uuid4()),
-            "user_id": user_id,
-            "category": clean_category,
-            "message": clean_message,
-            "created_at": now_utc().isoformat(),
-        }
-        table = self.client.table("suggestions")
-        try:
-            table.insert(payload, returning="minimal").execute()
-        except TypeError:
-            table.insert(payload).execute()
 
 
 @st.cache_resource(show_spinner=False)
@@ -424,15 +381,58 @@ def get_db() -> EasyAPDB | None:
     ):
         return cached[1]
 
-    client = create_supabase_client(
-        url,
-        anon_key,
-        access_token=access_token,
-        refresh_token=refresh_token,
-    )
+    try:
+        client = create_supabase_client(
+            url,
+            anon_key,
+            access_token=access_token,
+            refresh_token=refresh_token,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+    # Persist refreshed tokens when set_session rotated an expired JWT.
+    if access_token and refresh_token:
+        try:
+            session = client.auth.get_session()
+        except Exception:  # noqa: BLE001
+            session = None
+        if session is not None:
+            new_access = getattr(session, "access_token", None) or access_token
+            new_refresh = getattr(session, "refresh_token", None) or refresh_token
+            if (new_access, new_refresh) != (access_token, refresh_token):
+                st.session_state["access_token"] = new_access
+                st.session_state["refresh_token"] = new_refresh
+                cache_key = (url, anon_key, new_access, new_refresh)
+
     db_obj = EasyAPDB(client)
     st.session_state["_db_cache"] = (cache_key, db_obj)
     return db_obj
+
+
+def cached_courses(db: EasyAPDB) -> list[dict[str, Any]]:
+    """Cache the read-only course catalog in session state."""
+    cached = st.session_state.get("_courses_cache")
+    if isinstance(cached, list) and cached:
+        return cached
+    courses = db.list_courses()
+    st.session_state["_courses_cache"] = courses
+    return courses
+
+
+def cached_questions(
+    db: EasyAPDB,
+    course_slug: str,
+    unit_number: int | None = None,
+) -> list[dict[str, Any]]:
+    """Cache read-only active questions per (course, unit) in session state."""
+    cache = st.session_state.setdefault("_questions_cache", {})
+    key = (course_slug, unit_number)
+    if key in cache:
+        return cache[key]
+    questions = db.list_questions(course_slug, unit_number)
+    cache[key] = questions
+    return questions
 
 
 def current_user() -> dict[str, Any] | None:
@@ -454,6 +454,9 @@ def clear_session() -> None:
         "access_token",
         "refresh_token",
         "_db_cache",
+        "_courses_cache",
+        "_questions_cache",
+        "_saved_course_slug",
         "selected_course_slug",
         "practice_state",
     ):
