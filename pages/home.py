@@ -62,7 +62,8 @@ def _render_metrics(summary) -> None:
 def _practice_unit(course: dict, unit_number: int) -> None:
     label = course_unit_labels(course).get(unit_number)
     if label:
-        st.session_state[f"practice_unit_{course['slug']}"] = label
+        st.session_state["_pending_practice_unit"] = (course["slug"], label)
+    st.session_state["selected_course_slug"] = course["slug"]
     st.switch_page("pages/practice.py")
 
 
@@ -142,23 +143,27 @@ def _render_recent_attempts(attempts: list[dict]) -> None:
 
 def _render_course_picker(courses: list[dict]) -> dict:
     course_by_slug = {course["slug"]: course for course in courses}
+    course_slugs = list(course_by_slug)
     saved = st.session_state.get("selected_course_slug")
     if saved not in course_by_slug:
-        saved = next(iter(course_by_slug))
+        saved = course_slugs[0]
         st.session_state["selected_course_slug"] = saved
 
     filter_col, action_col = st.columns([0.68, 0.32], vertical_alignment="bottom")
     with filter_col:
         selected_slug = st.selectbox(
             "Course",
-            options=list(course_by_slug),
+            options=course_slugs,
+            index=course_slugs.index(saved),
             format_func=lambda slug: course_by_slug[slug]["title"],
-            key="selected_course_slug",
+            key="_dash_course_picker",
         )
+        st.session_state["selected_course_slug"] = selected_slug
     with action_col:
         if st.button(
             "Start practice", type="primary", key="dash_start", use_container_width=True
         ):
+            st.session_state["selected_course_slug"] = selected_slug
             st.switch_page("pages/practice.py")
     return course_by_slug[selected_slug]
 

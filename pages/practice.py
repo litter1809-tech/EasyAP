@@ -191,17 +191,28 @@ def main() -> None:
         selected_slug = st.selectbox(
             "Course",
             options=course_slugs,
+            index=course_slugs.index(saved),
             format_func=lambda slug: course_by_slug[slug]["title"],
-            key="selected_course_slug",
+            key="_practice_course_picker",
         )
+        st.session_state["selected_course_slug"] = selected_slug
     course = course_by_slug[selected_slug]
 
     unit_labels = _unit_filter_options(course)
+    unit_options = list(unit_labels)
+    pending = st.session_state.pop("_pending_practice_unit", None)
+    if (
+        isinstance(pending, tuple)
+        and len(pending) == 2
+        and pending[0] == selected_slug
+        and pending[1] in unit_labels
+    ):
+        st.session_state[f"_practice_unit_{selected_slug}"] = pending[1]
     with unit_col:
         selected_unit_label = st.selectbox(
             "Unit",
-            options=list(unit_labels),
-            key=f"practice_unit_{selected_slug}",
+            options=unit_options,
+            key=f"_practice_unit_{selected_slug}",
         )
     unit_number = unit_labels[selected_unit_label]
 
