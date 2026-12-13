@@ -29,6 +29,7 @@ SEED_FILES = [
     "20261213173500_seed_ap_world_history_300.sql",
     "20261213174500_seed_ap_calc_bc_300.sql",
     "20261213175500_seed_ap_csa_300.sql",
+    "20261213180500_seed_ap_csp_300.sql",
 ]
 
 ROW_START_RE = re.compile(r"^\s+\('([^']+)', '([^']+)', (\d+), '([^']+)', (\d+), '([^']+)', ")
