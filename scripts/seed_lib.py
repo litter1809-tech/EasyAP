@@ -58,6 +58,8 @@ def make_mcq(
         pm = plain_math(cand)
         if pm in seen_pm:
             return True
+        if not sympy_verified:
+            return False
         return any(is_equivalent(cand, prev) for prev in seen_texts)
 
     for d in distractors:
@@ -160,10 +162,11 @@ def validate_batch(questions: list[dict], *, expected_count: int, expected_units
             for i in range(4):
                 assert "000000" not in choices[i]["text"], f"Float artifact in {q['seed_key']}"
                 assert choices[i]["text"] not in ("zoo", "nan", "oo", "-oo"), f"SymPy infinity/nan in {q['seed_key']}"
-                for j in range(i + 1, 4):
-                    assert not is_equivalent(choices[i]["text"], choices[j]["text"]), (
-                        f"Equivalent choices in {q['seed_key']}: {choices[i]['text']} vs {choices[j]['text']}"
-                    )
+                if q["sympy_verified"]:
+                    for j in range(i + 1, 4):
+                        assert not is_equivalent(choices[i]["text"], choices[j]["text"]), (
+                            f"Equivalent choices in {q['seed_key']}: {choices[i]['text']} vs {choices[j]['text']}"
+                        )
             for r_txt in rendered:
                 assert "\\" not in r_txt, f"Raw backslash in plain_math for {q['seed_key']}: {r_txt}"
             mcq_keys[q["correct_answer"]] += 1

@@ -758,7 +758,11 @@ def render_explanation(
                     st.caption(label)
                     st.markdown(f"**{value}**")
         clean = format_math_markdown(explanation_md) or "No explanation available."
-        takeaway = re.split(r"(?<=[.!?])\s+", (explanation_md or "").strip(), maxsplit=1)[0]
+        takeaway = re.split(
+            r"(?<!\bNo\.)(?<!\bv\.)(?<!\bvs\.)(?<!\bCo\.)(?<!\bDr\.)(?<!\bJr\.)(?<!\bSt\.)(?<=[.!?])\s+",
+            (explanation_md or "").strip(),
+            maxsplit=1,
+        )[0]
         st.markdown("### Core Takeaway")
         st.markdown(format_math_markdown(takeaway) if takeaway else "No takeaway recorded.")
         st.markdown("### Clean Solution")

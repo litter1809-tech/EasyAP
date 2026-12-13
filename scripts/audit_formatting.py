@@ -25,6 +25,7 @@ SEED_FILES = [
     "20261213165500_seed_ap_microeconomics_300.sql",
     "20261213170500_seed_ap_macroeconomics_300.sql",
     "20261213171500_seed_ap_psychology_300.sql",
+    "20261213172500_seed_ap_us_gov_300.sql",
 ]
 
 ROW_START_RE = re.compile(r"^\s+\('([^']+)', '([^']+)', (\d+), '([^']+)', (\d+), '([^']+)', ")
@@ -139,7 +140,11 @@ def audit() -> int:
                     if "_" in seg:
                         issues["prose_underscore_outside_math"].append((sk, label, seg[:80]))
 
-            takeaway = re.split(r"(?<=[.!?])\s+", expl.strip(), maxsplit=1)[0]
+            takeaway = re.split(
+                r"(?<!\bNo\.)(?<!\bv\.)(?<!\bvs\.)(?<!\bCo\.)(?<!\bDr\.)(?<!\bJr\.)(?<!\bSt\.)(?<=[.!?])\s+",
+                expl.strip(),
+                maxsplit=1,
+            )[0]
             ft = format_math_markdown(takeaway)
             if ft.count("$") % 2 != 0:
                 issues["takeaway_unbalanced"].append((sk, takeaway[:80]))
