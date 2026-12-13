@@ -298,6 +298,18 @@ class EasyAPDB:
         )
         return [dict(row) for row in (response.data or [])]
 
+    def list_mastered_question_ids(self, user_id: str, course_slug: str) -> set[str]:
+        """Return all question IDs the user has answered correctly in this course."""
+        response = (
+            self.client.table("attempts")
+            .select("question_id")
+            .eq("user_id", user_id)
+            .eq("course_slug", course_slug)
+            .eq("is_correct", True)
+            .execute()
+        )
+        return {str(row["question_id"]) for row in (response.data or []) if row.get("question_id")}
+
     def record_attempt(
         self,
         user_id: str,
@@ -435,6 +447,14 @@ def cached_questions(
     return questions
 
 
+def cached_mastered_ids(db: EasyAPDB, user_id: str, course_slug: str) -> set[str]:
+    """Cache question IDs answered correctly per course in session state."""
+    cache = st.session_state.setdefault("_mastered_cache", {})
+    if course_slug not in cache:
+        cache[course_slug] = db.list_mastered_question_ids(user_id, course_slug)
+    return cache[course_slug]
+
+
 def current_user() -> dict[str, Any] | None:
     """Return the signed-in user stored in session state."""
     user = st.session_state.get("user")
@@ -456,6 +476,7 @@ def clear_session() -> None:
         "_db_cache",
         "_courses_cache",
         "_questions_cache",
+        "_mastered_cache",
         "_saved_course_slug",
         "selected_course_slug",
         "practice_state",

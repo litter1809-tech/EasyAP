@@ -265,13 +265,17 @@ def select_adaptive_question(
     questions: Iterable[dict[str, Any]],
     target_rating: float,
     seen_ids: set[str],
+    mastered_ids: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Pick the unseen question whose Elo is closest to the accuracy target."""
+    """Pick the unseen, unmastered question whose Elo is closest to the accuracy target."""
     candidates = [question for question in questions if question.get("id")]
     if not candidates:
         return None
-    unseen = [q for q in candidates if str(q.get("id")) not in seen_ids]
-    pool = unseen or candidates
+    mastered = mastered_ids or set()
+    unmastered = [q for q in candidates if str(q.get("id")) not in mastered]
+    active_pool = unmastered or candidates
+    unseen = [q for q in active_pool if str(q.get("id")) not in seen_ids]
+    pool = unseen or active_pool
 
     def distance(question: dict[str, Any]) -> tuple[float, str]:
         item_rating = float(question.get("elo_rating") or DEFAULT_RATING)

@@ -21,6 +21,7 @@ from scoring import (
 )
 from supabase_client import (
     cached_courses,
+    cached_mastered_ids,
     cached_questions,
     current_user,
     current_user_id,
@@ -219,6 +220,7 @@ def main() -> None:
     try:
         questions = cached_questions(db, selected_slug, unit_number)
         progress = db.get_course_progress(user_id, selected_slug)
+        mastered_ids = cached_mastered_ids(db, user_id, selected_slug)
     except Exception:  # noqa: BLE001
         st.error("Could not load practice data. Refresh the page and try again.")
         st.stop()
@@ -241,6 +243,7 @@ def main() -> None:
             questions,
             target_rating,
             set(state.get("seen_ids") or []),
+            mastered_ids=mastered_ids,
         )
         if next_question is None:
             st.info("No questions available for this filter.")
@@ -360,6 +363,9 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         st.error("Could not log that attempt. Check the connection and try again.")
         return
+
+    if is_correct:
+        mastered_ids.add(question_id)
 
     state.update(
         {

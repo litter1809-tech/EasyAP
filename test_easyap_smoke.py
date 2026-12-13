@@ -59,6 +59,8 @@ def test_adaptive_targeting() -> None:
     assert target_rating_for_accuracy(0, 0) == 1200.0
     assert select_adaptive_question(questions, 1600, set())["id"] == "hard"
     assert select_adaptive_question(questions, 1000, {"hard"})["id"] == "easy"
+    assert select_adaptive_question(questions, 1600, set(), {"hard"})["id"] == "easy"
+    assert select_adaptive_question(questions, 1600, set(), {"easy", "hard"})["id"] == "hard"
 
 
 def test_answer_checks() -> None:
