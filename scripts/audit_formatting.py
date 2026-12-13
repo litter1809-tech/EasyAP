@@ -24,10 +24,11 @@ SEED_FILES = [
     "20261213164000_seed_ap_precalculus_300.sql",
     "20261213165500_seed_ap_microeconomics_300.sql",
     "20261213170500_seed_ap_macroeconomics_300.sql",
+    "20261213171500_seed_ap_psychology_300.sql",
 ]
 
 ROW_START_RE = re.compile(r"^\s+\('([^']+)', '([^']+)', (\d+), '([^']+)', (\d+), '([^']+)', ")
-RAW_SYMPY_RE = re.compile(r"\b(?:oo|zoo|nan|Rational)\b|exp\(|log\(")
+RAW_SYMPY_RE = re.compile(r"\b(?:oo|zoo|nan)\b|Rational\(|exp\(|log\(")
 
 
 def iter_sql_rows(text: str):
@@ -133,7 +134,7 @@ def audit() -> int:
                 issues["unbalanced_dollar"].append((sk, fp[:80]))
 
             for label, rendered in (("prompt", fp), ("expl", fe)):
-                plain_parts = re.split(r"\$[^$]+\$", rendered)
+                plain_parts = re.split(r"\$[^$]+\$|`[^`]+`", rendered)
                 for seg in plain_parts:
                     if "_" in seg:
                         issues["prose_underscore_outside_math"].append((sk, label, seg[:80]))
