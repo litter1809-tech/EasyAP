@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from formatting import format_math_markdown
-from scoring import check_frq_answer
+from scoring import check_frq_answer, is_equivalent
 from ui_theme import plain_math
 
 x, t, y = sp.symbols("x t y", real=True)
@@ -25,7 +25,7 @@ OUT_SQL = ROOT / "supabase" / "migrations" / "20261213153000_seed_ap_calc_ab_300
 
 def fmt_val(expr: sp.Expr | int | float) -> str:
     """Format a SymPy value into clean plain-math text suitable for MCQ buttons and FRQ."""
-    val = sp.simplify(sp.sympify(expr))
+    val = sp.simplify(sp.nsimplify(sp.sympify(expr), rational=True))
     if val == sp.oo:
         return "infinity"
     if val == -sp.oo:
@@ -60,22 +60,30 @@ def make_mcq(
     qtype: str = "mcq",
     sympy_verified: bool = True,
 ) -> dict:
-    # Deduplicate distractors and ensure none match correct_text
-    seen = {plain_math(correct_text)}
+    # Deduplicate distractors and ensure none match correct_text (textually or mathematically)
+    seen_texts = [correct_text]
+    seen_pm = {plain_math(correct_text)}
     clean_d: list[str] = []
+
+    def _is_dup(cand: str) -> bool:
+        pm = plain_math(cand)
+        if pm in seen_pm:
+            return True
+        return any(is_equivalent(cand, prev) for prev in seen_texts)
+
     for d in distractors:
-        pm = plain_math(d)
-        if pm not in seen and d.strip():
-            seen.add(pm)
+        if d.strip() and not _is_dup(d):
+            seen_texts.append(d)
+            seen_pm.add(plain_math(d))
             clean_d.append(d)
     if len(clean_d) < 3:
         try:
-            base = sp.sympify(correct_text.replace("^", "**"))
-            for delta in (1, -1, 2, -2, 3, -3):
+            base = sp.nsimplify(sp.sympify(correct_text.replace("^", "**")), rational=True)
+            for delta in (1, -1, 2, -2, 3, -3, 4, -4):
                 cand = fmt_val(base + delta)
-                pm = plain_math(cand)
-                if pm not in seen:
-                    seen.add(pm)
+                if not _is_dup(cand):
+                    seen_texts.append(cand)
+                    seen_pm.add(plain_math(cand))
                     clean_d.append(cand)
                 if len(clean_d) >= 3:
                     break
@@ -1296,12 +1304,19 @@ def validate(questions: list[dict]) -> None:
     mcq_keys = Counter()
     for q in questions:
         assert 800 <= q["elo_rating"] <= 1900
+        assert "000000" not in q["prompt_md"] and "000000" not in q["explanation_steps_md"]
         assert format_math_markdown(q["prompt_md"])
         if q["question_type"] in ("mcq", "stimulus_mcq"):
             choices = q["choices_json"]
             assert len(choices) == 4
             rendered = [plain_math(c["text"]) for c in choices]
             assert len(set(rendered)) == 4, f"Duplicate rendered choices in {q['seed_key']}: {rendered}"
+            for i in range(4):
+                assert "000000" not in choices[i]["text"], f"Float artifact in {q['seed_key']}: {choices[i]['text']}"
+                for j in range(i + 1, 4):
+                    assert not is_equivalent(choices[i]["text"], choices[j]["text"]), (
+                        f"Equivalent choices in {q['seed_key']}: {choices[i]['text']} vs {choices[j]['text']}"
+                    )
             for r in rendered:
                 assert "\\" not in r, f"Raw backslash in plain_math for {q['seed_key']}: {r}"
             mcq_keys[q["correct_answer"]] += 1
