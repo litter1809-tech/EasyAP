@@ -401,9 +401,9 @@ _SQRT_BRACE_RE = re.compile(r"\\sqrt\{([^{}]*)\}")
 _SQRT_PAREN_RE = re.compile(r"\bsqrt\(([^()]*)\)")
 _SUP_BRACE_RE = re.compile(r"\^\{([^{}]*)\}")
 _SUP_PAREN_RE = re.compile(r"\^\(([^()]*)\)")
-_SUP_TOKEN_RE = re.compile(r"\^(-?\d+|[a-zA-Z])")
+_SUP_TOKEN_RE = re.compile(r"\^(-?\d+|[a-zA-Z]|[+-]|°)")
 _SUB_BRACE_RE = re.compile(r"_\{([^{}]*)\}")
-_SUB_TOKEN_RE = re.compile(r"(?<=[A-Za-z0-9])_([0-9n])")
+_SUB_TOKEN_RE = re.compile(r"(?<=[A-Za-z0-9\]])_([0-9a-zA-Z])")
 _FRAC_RE = re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}")
 _TEXT_RE = re.compile(r"\\text\{([^{}]*)\}")
 _TIMES_RE = re.compile(r"(?<=[0-9a-zA-Z)π])\s*\*\s*(?=[0-9a-zA-Z(√π])")
@@ -433,6 +433,11 @@ _PLAIN_SYMBOLS: tuple[tuple[str, str], ...] = (
     ("\\Omega", "Ω"),
     ("\\phi", "φ"),
     ("\\rho", "ρ"),
+    ("\\circ", "°"),
+    ("\\gg", "≫"),
+    ("\\ll", "≪"),
+    ("\\ln", "ln"),
+    ("\\log", "log"),
     ("\\tau", "τ"),
 )
 _PLAIN_WORD_SYMBOLS: tuple[tuple[re.Pattern[str], str], ...] = (
