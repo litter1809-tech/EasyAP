@@ -35,6 +35,7 @@ SEED_FILES = [
     "20261213183500_seed_ap_chemistry_300.sql",
     "20261213184500_seed_ap_physics_1_300.sql",
     "20261213191000_seed_visual_questions_120.sql",
+    "20261213192500_seed_visual_questions_200.sql",
 ]
 
 ROW_START_RE = re.compile(r"^\s+\('([^']+)', '([^']+)', (\d+), '([^']+)', (\d+), '([^']+)', ")
