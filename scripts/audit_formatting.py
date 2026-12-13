@@ -91,7 +91,16 @@ def iter_sql_rows(text: str):
 
 
 def audit() -> int:
+    course_units: dict[str, set[int]] = {}
+    course_re = re.compile(
+        r"\('([^']+)',\s*'[^']+',\s*'[^']+',\s*'[^']+',\s*(?:TRUE|FALSE),\s*(?:TRUE|FALSE),\s*'(\{.*?\})'::jsonb\)"
+    )
+    for fn in ("20261211172108_easyap_wave1.sql", "20261213162000_seed_ap_english_lang_300.sql"):
+        for cm in course_re.finditer((MIG_DIR / fn).read_text(encoding="utf-8")):
+            course_units[cm.group(1)] = {int(k) for k in json.loads(cm.group(2))}
+
     issues: dict[str, list] = {
+        "unknown_course_or_unit": [],
         "unbalanced_dollar": [],
         "choice_caret": [],
         "choice_underscore": [],
@@ -109,8 +118,10 @@ def audit() -> int:
     for fname in SEED_FILES:
         text = (MIG_DIR / fname).read_text(encoding="utf-8")
         for fields in iter_sql_rows(text):
-            sk, slug, _u, _topic, _elo, _qtype, prompt, cjson, _ans, _ajson, expl, _sv = fields
+            sk, slug, u_str, _topic, _elo, _qtype, prompt, cjson, _ans, _ajson, expl, _sv = fields
             total += 1
+            if slug not in course_units or int(u_str or 0) not in course_units[slug]:
+                issues["unknown_course_or_unit"].append((sk, slug, u_str))
             prompt = prompt or ""
             expl = expl or ""
 
