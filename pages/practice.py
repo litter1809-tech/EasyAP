@@ -216,7 +216,15 @@ def main() -> None:
         st.info("No active questions match this filter. Choose another unit or run seed.sql.")
         st.stop()
 
-    state = _sync_practice_state((selected_slug, unit_number))
+    visual_questions = [q for q in questions if q.get("image_url")]
+    diagrams_only = bool(
+        visual_questions
+        and st.toggle(f"Diagrams only ({len(visual_questions)})", key=f"_diagrams_only_{selected_slug}")
+    )
+    if diagrams_only:
+        questions = visual_questions
+
+    state = _sync_practice_state((selected_slug, unit_number, diagrams_only))
     question_by_id = {str(question["id"]): question for question in questions}
     question_id = state.get("question_id")
 
